@@ -1,2 +1,14 @@
-{"name":"infokub/dbo","description":"Infokub DBO library","type":"library","autoload":{"psr-4":{"Infokub\\DBO\\":"src/"}},"require":{"php":"^8.3"}
+{
+    "name": "infokub/dbo",
+    "description": "Infokub DBO library",
+    "type": "library",
+    "autoload": {
+        "psr-4": {
+            "Infokub\\DBO\\": "src/"
+        }
+    },
+    "require": {
+        "php": "^8.3",
+        "infokub/common": "^1.0"
+    }
 }
