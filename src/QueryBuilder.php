@@ -338,57 +338,57 @@ abstract class QueryBuilder
     }
 
     public function update(
-        array $data,
-        ?Database $db = null
-    ): bool {
-        $db ??= Database::default();
+		array $data,
+		?Database $db = null
+	): bool {
+		$db ??= Database::default();
 
-        if ($this->fieldList !== null) {
-            $data = $this->fieldList->castAll($data);
-        }
+		if ($this->fieldList !== null) {
+			$data = $this->fieldList->castAll($data);
+		}
 
-        $sets = [];
-        $params = [];
+		$sets = [];
+		$params = [];
 
-        foreach ($data as $field => $value) {
-            $placeholder = ':set_' . $field;
+		foreach ($data as $field => $value) {
+			$placeholder = ':set_' . $field;
 
-            $sets[] = $field . ' = ' . $placeholder;
-            $params[$placeholder] = $value;
-        }
+			$sets[] = $field . ' = ' . $placeholder;
+			$params[$placeholder] = $value;
+		}
 
-        $where = $this->buildWhere($params);
+		$where = $this->buildWhere($params);
 
-        $sql = sprintf(
-            'UPDATE %s SET %s',
-            $this->table,
-            implode(',', $sets)
-        );
+		$sql = sprintf(
+			'UPDATE %s SET %s',
+			$this->tableReference(),
+			implode(',', $sets)
+		);
 
-        if ($where !== '') {
-            $sql .= ' WHERE ' . $where;
-        }
+		if ($where !== '') {
+			$sql .= ' WHERE ' . $where;
+		}
 
-        return $db->run($sql, $params)->rowCount() > 0;
-    }
+		return $db->run($sql, $params)->rowCount() > 0;
+	}
 
-    public function delete(
-        ?Database $db = null
-    ): bool {
-        $db ??= Database::default();
+	public function delete(
+		?Database $db = null
+	): bool {
+		$db ??= Database::default();
 
-        $params = [];
+		$params = [];
 
-        $sql = 'DELETE FROM ' . $this->table;
+		$sql = 'DELETE FROM ' . $this->tableReference();
 
-        $where = $this->buildWhere($params);
+		$where = $this->buildWhere($params);
 
-        if ($where !== '') {
-            $sql .= ' WHERE ' . $where;
-        }
+		if ($where !== '') {
+			$sql .= ' WHERE ' . $where;
+		}
 
-        return $db->run($sql, $params)->rowCount() > 0;
-    }
+		return $db->run($sql, $params)->rowCount() > 0;
+	}
 
     public function reset(): static
     {

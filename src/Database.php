@@ -58,12 +58,6 @@ final class Database
         string $sql,
         array $params = []
     ): PDOStatement {
-        if (defined('MODE') && MODE !== 'prod') {
-            Logger::log(
-                $sql . ' -- ' . json_encode($params),
-                'sql'
-            );
-        }
 
         $statement = $this->pdo->prepare($sql);
         $statement->execute($params);
