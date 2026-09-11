@@ -1,273 +1,404 @@
 <?php
 declare(strict_types=1);
 
-namespace App\Db;
+namespace Infokub\DBO;
 
-/**
- * Remplace la construction SQL de SKTable::select().
- * Model EN HÉRITE (comme Comment héritait de SKTable) : pas de couche
- * séparée qui redupliquerait la construction du WHERE pour insert/update/delete.
- *
- * Propriétés en protected + retours en `static` : une classe fille qui hérite
- * (Model) continue de chaîner ->where()->orderBy() en gardant son propre type,
- * et accède directement à $this->table, $this->wheres, etc. sans getters.
- */
-class QueryBuilder
+abstract class QueryBuilder
 {
     protected string $table;
-    protected ?string $alias = null;
-    protected array $columns = ['*'];
-    protected array $joins = [];
-    protected array $wheres = [];
-    protected ?string $orderBy = null;
-    protected ?int $limit = null;
-    protected ?int $offset = null;
-    protected int $paramCounter = 0;
+    protected ?string $alias;
+
     protected ?FieldList $fieldList = null;
 
-    public function __construct(string $table, ?string $alias = null)
-    {
+    protected array $conditions = [];
+    protected array $orderBy = [];
+
+    protected ?int $limit = null;
+    protected ?int $offset = null;
+
+    protected ?string $customQuery = null;
+
+    protected array $functions = [];
+
+    public function __construct(
+        string $table,
+        ?string $alias = null
+    ) {
         $this->table = $table;
         $this->alias = $alias;
-    }
-
-    public static function table(string $table, ?string $alias = null): static
-    {
-        return new static($table, $alias);
     }
 
     public function withFields(FieldList $fields): static
     {
         $this->fieldList = $fields;
+
         return $this;
     }
 
-    public function select(array|string $columns): static
+    public function fields(): ?FieldList
     {
-        $this->columns = is_array($columns) ? $columns : [$columns];
+        return $this->fieldList;
+    }
+
+    public function alias(?string $alias): static
+    {
+        $this->alias = $alias;
+
         return $this;
     }
 
-    public function join(string $type, string $table, string $onSql): static
+    protected function tableReference(): string
     {
-        $this->joins[] = strtoupper($type) . " JOIN {$table} ON {$onSql}";
-        return $this;
+        if ($this->alias === null) {
+            return $this->table;
+        }
+
+        return $this->table . ' ' . $this->alias;
     }
 
-    public function innerJoin(string $table, string $onSql): static
+    protected function fieldReference(string $field): string
     {
-        return $this->join('INNER', $table, $onSql);
+        if ($this->alias === null) {
+            return $field;
+        }
+
+        return $this->alias . '.' . $field;
     }
 
-    public function leftJoin(string $table, string $onSql): static
-    {
-        return $this->join('LEFT OUTER', $table, $onSql);
-    }
-
-    /**
-     * JOIN validé contre un autre Model : $localColumn est vérifiée contre
-     * $this->fieldList (la table courante), $foreignColumn contre le
-     * FieldList de $modelClass. Contrairement à join()/leftJoin(), une
-     * colonne inconnue de part ou d'autre lève une exception avant même
-     * d'atteindre MySQL.
-     *
-     * @param class-string<Model> $modelClass
-     */
-    public function joinModel(
-        string $type,
-        string $modelClass,
-        string $localColumn,
+    public function where(
+        string $field,
         string $operator,
-        string $foreignColumn
+        mixed $value
     ): static {
-        $this->assertKnownColumn($localColumn);
+        $this->conditions[] = [
+            'field'    => $field,
+            'operator' => strtoupper($operator),
+            'value'    => $value,
+            'function' => $this->functions[$field] ?? null,
+        ];
 
-        $targetFields = $modelClass::fields();
-        if (!$targetFields->has($foreignColumn)) {
-            throw new \InvalidArgumentException(
-                "Colonne inconnue sur {$modelClass} : {$foreignColumn}"
+        return $this;
+    }
+
+    public function whereIn(
+        string $field,
+        array $values
+    ): static {
+        $this->conditions[] = [
+            'field'    => $field,
+            'operator' => 'IN',
+            'value'    => $values,
+            'function' => $this->functions[$field] ?? null,
+        ];
+
+        return $this;
+    }
+
+    public function whereNull(string $field): static
+    {
+        return $this->where($field, 'IS NULL', null);
+    }
+
+    public function whereNotNull(string $field): static
+    {
+        return $this->where($field, 'IS NOT NULL', null);
+    }
+
+    public function applyFunction(
+        string $field,
+        string $function
+    ): static {
+        $this->functions[$field] = $function;
+
+        return $this;
+    }
+
+    public function orderBy(
+        string $field,
+        string $direction = 'ASC'
+    ): static {
+        $this->orderBy[] = [
+            'field'     => $field,
+            'direction' => strtoupper($direction),
+        ];
+
+        return $this;
+    }
+
+    public function limit(
+        int $limit,
+        int $offset = 0
+    ): static {
+        $this->limit = $limit;
+        $this->offset = $offset;
+
+        return $this;
+    }
+
+    public function customQuery(string $query): static
+    {
+        $this->customQuery = $query;
+
+        return $this;
+    }
+
+    public function get(
+        ?Database $db = null,
+        array|string $columns = '*'
+    ): array {
+        $result = $this->select($columns, $db);
+
+        return $result->all() ?? [];
+    }
+
+    public function first(
+        ?Database $db = null,
+        array|string $columns = '*'
+    ): ?array {
+        $this->limit(1);
+
+        return $this->select($columns, $db)->fetch();
+    }
+
+    public function select(
+        array|string $columns = '*',
+        ?Database $db = null
+    ): Result {
+        $db ??= Database::default();
+
+        $params = [];
+
+        $sql = $this->buildSelect(
+            $columns,
+            $params
+        );
+
+        return new Result(
+            $db->run($sql, $params),
+            $sql
+        );
+    }
+
+    protected function buildSelect(
+        array|string $columns,
+        array &$params
+    ): string {
+        if (is_array($columns)) {
+            $columns = implode(',', $columns);
+        }
+
+        if ($this->customQuery !== null) {
+            $sql = $this->customQuery;
+        } else {
+            $sql = sprintf(
+                'SELECT %s FROM %s',
+                $columns,
+                $this->tableReference()
             );
         }
 
-        $targetAlias = $modelClass::tableAlias();
-        $onSql = "{$this->qualify($localColumn)} {$operator} {$targetAlias}.{$foreignColumn}";
+        $where = $this->buildWhere($params);
 
-        return $this->join($type, "{$modelClass::tableName()} {$targetAlias}", $onSql);
-    }
-
-    /** @param class-string<Model> $modelClass */
-    public function innerJoinModel(string $modelClass, string $localColumn, string $operator, string $foreignColumn): static
-    {
-        return $this->joinModel('INNER', $modelClass, $localColumn, $operator, $foreignColumn);
-    }
-
-    /** @param class-string<Model> $modelClass */
-    public function leftJoinModel(string $modelClass, string $localColumn, string $operator, string $foreignColumn): static
-    {
-        return $this->joinModel('LEFT OUTER', $modelClass, $localColumn, $operator, $foreignColumn);
-    }
-
-    protected function assertKnownColumn(string $column): void
-    {
-        if ($this->fieldList !== null && !$this->fieldList->has($column)) {
-            throw new \InvalidArgumentException("Colonne inconnue pour cette table : {$column}");
-        }
-    }
-
-    public function where(string $column, string $operator, mixed $value = null): static
-    {
-        $this->assertKnownColumn($column);
-
-        if ($this->fieldList !== null && $value !== null) {
-            $value = $this->fieldList->cast($column, $value);
+        if ($where !== '') {
+            $sql .= ' WHERE ' . $where;
         }
 
-        if (func_num_args() === 2) {
-            $this->wheres[] = ['sql' => "{$this->qualify($column)} {$operator}", 'params' => []];
-            return $this;
-        }
+        if ($this->orderBy !== []) {
+            $order = [];
 
-        $ph = $this->placeholder();
-        $this->wheres[] = ['sql' => "{$this->qualify($column)} {$operator} {$ph}", 'params' => [$ph => $value]];
-        return $this;
-    }
+            foreach ($this->orderBy as $item) {
+                $direction = $item['direction'];
 
-    public function whereAll(array $conditions): static
-    {
-        foreach ($conditions as $col => $val) {
-            $this->where($col, '=', $val);
-        }
-        return $this;
-    }
+                if (!in_array(
+                    $direction,
+                    ['ASC', 'DESC'],
+                    true
+                )) {
+                    throw new \InvalidArgumentException(
+                        'Invalid ORDER BY direction.'
+                    );
+                }
 
-    public function whereIn(string $column, array $values): static
-    {
-        $this->assertKnownColumn($column);
-
-        if (empty($values)) {
-            return $this;
-        }
-        $placeholders = [];
-        $params = [];
-        foreach ($values as $v) {
-            if ($this->fieldList !== null) {
-                $v = $this->fieldList->cast($column, $v);
+                $order[] =
+                    $this->fieldReference($item['field'])
+                    . ' '
+                    . $direction;
             }
-            $ph = $this->placeholder();
-            $placeholders[] = $ph;
-            $params[$ph] = $v;
-        }
-        $this->wheres[] = [
-            'sql' => $this->qualify($column) . ' IN (' . implode(',', $placeholders) . ')',
-            'params' => $params,
-        ];
-        return $this;
-    }
 
-    public function whereRaw(string $sql, array $params = []): static
-    {
-        $this->wheres[] = ['sql' => $sql, 'params' => $params];
-        return $this;
-    }
-
-    public function orderBy(string $orderBy): static
-    {
-        $this->orderBy = $orderBy;
-        return $this;
-    }
-
-    public function limit(int $limit, int $offset = 0): static
-    {
-        $this->limit = $limit;
-        $this->offset = $offset;
-        return $this;
-    }
-
-    protected function placeholder(): string
-    {
-        return ':p' . $this->paramCounter++;
-    }
-
-    protected function qualify(string $column): string
-    {
-        return $this->alias ? "{$this->alias}.{$column}" : $column;
-    }
-
-    /** Factorisé : réutilisé par toSql() ET par Model::update()/delete() */
-    protected function buildWhereClause(): string
-    {
-        if (empty($this->wheres)) {
-            return '';
-        }
-        return ' WHERE ' . implode(' AND ', array_map(fn($w) => $w['sql'], $this->wheres));
-    }
-
-    public function toSql(): string
-    {
-        $cols = implode(',', $this->columns);
-        $from = $this->table . ($this->alias ? " {$this->alias}" : '');
-        $sql = "SELECT {$cols} FROM {$from}";
-
-        foreach ($this->joins as $join) {
-            $sql .= " {$join}";
-        }
-
-        $sql .= $this->buildWhereClause();
-
-        if ($this->orderBy !== null) {
-            $sql .= " ORDER BY {$this->orderBy}";
+            $sql .= ' ORDER BY ' . implode(',', $order);
         }
 
         if ($this->limit !== null) {
-            $sql .= $this->offset > 0
-                ? " LIMIT {$this->offset},{$this->limit}"
-                : " LIMIT {$this->limit}";
+            $sql .= ' LIMIT ' . $this->limit;
+
+            if ($this->offset !== null && $this->offset > 0) {
+                $sql .= ' OFFSET ' . $this->offset;
+            }
         }
 
         return $sql;
     }
 
-    public function __toString(): string
+    protected function buildWhere(array &$params): string
     {
-        return $this->toSql();
-    }
-
-    public function toParams(): array
-    {
-        $params = [];
-        foreach ($this->wheres as $w) {
-            $params += $w['params'];
+        if ($this->conditions === []) {
+            return '';
         }
-        return $params;
+
+        $groups = [];
+
+        foreach ($this->conditions as $condition) {
+            $field = $this->fieldReference(
+                $condition['field']
+            );
+
+            $function = $condition['function'];
+
+            if ($function !== null) {
+                $field = $function . '(' . $field . ')';
+            }
+
+            $operator = $condition['operator'];
+            $value = $condition['value'];
+
+            if (
+                $operator === 'IS NULL'
+                || $operator === 'IS NOT NULL'
+            ) {
+                $groups[] = $field . ' ' . $operator;
+                continue;
+            }
+
+            if ($operator === 'IN') {
+                $placeholders = [];
+
+                foreach ($value as $item) {
+                    $placeholder = ':p' . count($params);
+
+                    $params[$placeholder] = $item;
+                    $placeholders[] = $placeholder;
+                }
+
+                $groups[] =
+                    $field
+                    . ' IN ('
+                    . implode(',', $placeholders)
+                    . ')';
+
+                continue;
+            }
+
+            $placeholder = ':p' . count($params);
+
+            $params[$placeholder] = $value;
+
+            $groups[] =
+                $field
+                . ' '
+                . $operator
+                . ' '
+                . $placeholder;
+        }
+
+        return implode(' AND ', $groups);
     }
 
-    public function lastQuery(): string
-    {
-        return $this->toSql();
-    }
-
-    public function get(?Database $db = null): array
-    {
+    public function insert(
+        array $data,
+        ?Database $db = null
+    ): int|string {
         $db ??= Database::default();
-        return $db->run($this->toSql(), $this->toParams())->fetchAll();
+
+        if ($this->fieldList !== null) {
+            $data = $this->fieldList->castAll($data);
+        }
+
+        $columns = array_keys($data);
+        $placeholders = [];
+
+        $params = [];
+
+        foreach ($data as $field => $value) {
+            $placeholder = ':' . $field;
+
+            $placeholders[] = $placeholder;
+            $params[$placeholder] = $value;
+        }
+
+        $sql = sprintf(
+            'INSERT INTO %s (%s) VALUES (%s)',
+            $this->table,
+            implode(',', $columns),
+            implode(',', $placeholders)
+        );
+
+        $db->run($sql, $params);
+
+        return $db->lastInsertId();
     }
 
-    public function first(?Database $db = null): ?array
-    {
-        $original = $this->limit;
-        $this->limit(1);
-        $row = $this->get($db);
-        $this->limit = $original;
-        return $row[0] ?? null;
-    }
-
-    public function count(?Database $db = null): int
-    {
+    public function update(
+        array $data,
+        ?Database $db = null
+    ): bool {
         $db ??= Database::default();
-        $clone = clone $this;
-        $clone->columns = ['COUNT(*) as total'];
-        $clone->orderBy = null;
-        $row = $db->run($clone->toSql(), $clone->toParams())->fetch();
-        return (int) ($row['total'] ?? 0);
+
+        if ($this->fieldList !== null) {
+            $data = $this->fieldList->castAll($data);
+        }
+
+        $sets = [];
+        $params = [];
+
+        foreach ($data as $field => $value) {
+            $placeholder = ':set_' . $field;
+
+            $sets[] = $field . ' = ' . $placeholder;
+            $params[$placeholder] = $value;
+        }
+
+        $where = $this->buildWhere($params);
+
+        $sql = sprintf(
+            'UPDATE %s SET %s',
+            $this->table,
+            implode(',', $sets)
+        );
+
+        if ($where !== '') {
+            $sql .= ' WHERE ' . $where;
+        }
+
+        return $db->run($sql, $params)->rowCount() > 0;
+    }
+
+    public function delete(
+        ?Database $db = null
+    ): bool {
+        $db ??= Database::default();
+
+        $params = [];
+
+        $sql = 'DELETE FROM ' . $this->table;
+
+        $where = $this->buildWhere($params);
+
+        if ($where !== '') {
+            $sql .= ' WHERE ' . $where;
+        }
+
+        return $db->run($sql, $params)->rowCount() > 0;
+    }
+
+    public function reset(): static
+    {
+        $this->conditions = [];
+        $this->orderBy = [];
+        $this->limit = null;
+        $this->offset = null;
+        $this->customQuery = null;
+        $this->functions = [];
+
+        return $this;
     }
 }
