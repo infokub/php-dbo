@@ -15,20 +15,26 @@ final class Database
     private int $transactionLevel = 0;
 
     public function __construct(
-        string $dsn,
-        string $user,
-        string $password
-    ) {
-        $this->pdo = new PDO($dsn, $user, $password, [
-            PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES   => false,
-        ]);
+		string $host,
+		string $database,
+		string $user,
+		string $password
+	) {
+		$this->pdo = new PDO(
+			"mysql:host={$host};dbname={$database};charset=utf8mb4",
+			$user,
+			$password,
+			[
+				PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+				PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+				PDO::ATTR_EMULATE_PREPARES   => false,
+			]
+		);
 
-        if (self::$default === null) {
-            self::$default = $this;
-        }
-    }
+		if (self::$default === null) {
+			self::$default = $this;
+		}
+	}
 
     public static function default(): self
     {
