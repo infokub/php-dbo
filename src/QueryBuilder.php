@@ -35,7 +35,7 @@ abstract class QueryBuilder
         return $this;
     }
 
-    public function fields(): ?FieldList
+    public function queryFields(): ?FieldList
     {
         return $this->fieldList;
     }
