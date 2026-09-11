@@ -81,32 +81,44 @@ abstract class Model extends QueryBuilder
         return $this->delete($this->database);
     }
 
-    private function primaryKeyValues(array $id): array
-    {
-        if (is_string(static::$primaryKey)) {
-            if (!array_key_exists(static::$primaryKey, $id)) {
-                throw new \InvalidArgumentException(
-                    'Missing primary key value: ' . static::$primaryKey
-                );
-            }
+    private function primaryKeyValues(int|string|array $id): array
+	{
+		if (is_string(static::$primaryKey)) {
+			if (is_array($id)) {
+				if (!array_key_exists(static::$primaryKey, $id)) {
+					throw new \InvalidArgumentException(
+						'Missing primary key value: ' . static::$primaryKey
+					);
+				}
 
-            return [
-                static::$primaryKey => $id[static::$primaryKey],
-            ];
-        }
+				return [
+					static::$primaryKey => $id[static::$primaryKey],
+				];
+			}
 
-        $result = [];
+			return [
+				static::$primaryKey => $id,
+			];
+		}
 
-        foreach (static::$primaryKey as $field) {
-            if (!array_key_exists($field, $id)) {
-                throw new \InvalidArgumentException(
-                    "Missing primary key value: {$field}"
-                );
-            }
+		if (!is_array($id)) {
+			throw new \InvalidArgumentException(
+				'Composite primary key requires an associative array.'
+			);
+		}
 
-            $result[$field] = $id[$field];
-        }
+		$result = [];
 
-        return $result;
-    }
+		foreach (static::$primaryKey as $field) {
+			if (!array_key_exists($field, $id)) {
+				throw new \InvalidArgumentException(
+					"Missing primary key value: {$field}"
+				);
+			}
+
+			$result[$field] = $id[$field];
+		}
+
+		return $result;
+	}
 }
