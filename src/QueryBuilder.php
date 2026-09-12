@@ -66,19 +66,32 @@ abstract class QueryBuilder
     }
 
     public function where(
-        string $field,
-        string $operator,
-        mixed $value
-    ): static {
-        $this->conditions[] = [
-            'field'    => $field,
-            'operator' => strtoupper($operator),
-            'value'    => $value,
-            'function' => $this->functions[$field] ?? null,
-        ];
+		string|array $field,
+		string $operator = '=',
+		mixed $value = null
+	): static {
+		if (is_array($field)) {
+			foreach ($field as $name => $conditionValue) {
+				$this->conditions[] = [
+					'field'    => $name,
+					'operator' => '=',
+					'value'    => $conditionValue,
+					'function' => $this->functions[$name] ?? null,
+				];
+			}
 
-        return $this;
-    }
+			return $this;
+		}
+
+		$this->conditions[] = [
+			'field'    => $field,
+			'operator' => strtoupper($operator),
+			'value'    => $value,
+			'function' => $this->functions[$field] ?? null,
+		];
+
+		return $this;
+	}
 
     public function whereIn(
         string $field,
@@ -143,8 +156,8 @@ abstract class QueryBuilder
     }
 
     public function get(
-        ?Database $db = null,
-        array|string $columns = '*'
+        array|string $columns = '*',
+        ?Database $db = null
     ): array {
         $result = $this->select($columns, $db);
 
