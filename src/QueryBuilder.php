@@ -10,6 +10,7 @@ abstract class QueryBuilder
 
     protected ?FieldList $fieldList = null;
 
+    protected array $joins = [];
     protected array $conditions = [];
     protected array $orderBy = [];
 
@@ -58,40 +59,80 @@ abstract class QueryBuilder
 
     protected function fieldReference(string $field): string
     {
-        if ($this->alias === null) {
+        if (
+            $this->alias === null
+            || str_contains($field, '.')
+        ) {
             return $field;
         }
 
         return $this->alias . '.' . $field;
     }
 
+    public function join(
+        string $type,
+        string $table,
+        string $onSql
+    ): static {
+        $this->joins[] =
+            strtoupper($type)
+            . ' JOIN '
+            . $table
+            . ' ON '
+            . $onSql;
+
+        return $this;
+    }
+
+    public function innerJoin(
+        string $table,
+        string $onSql
+    ): static {
+        return $this->join(
+            'INNER',
+            $table,
+            $onSql
+        );
+    }
+
+    public function leftJoin(
+        string $table,
+        string $onSql
+    ): static {
+        return $this->join(
+            'LEFT OUTER',
+            $table,
+            $onSql
+        );
+    }
+
     public function where(
-		string|array $field,
-		string $operator = '=',
-		mixed $value = null
-	): static {
-		if (is_array($field)) {
-			foreach ($field as $name => $conditionValue) {
-				$this->conditions[] = [
-					'field'    => $name,
-					'operator' => '=',
-					'value'    => $conditionValue,
-					'function' => $this->functions[$name] ?? null,
-				];
-			}
+        string|array $field,
+        string $operator = '=',
+        mixed $value = null
+    ): static {
+        if (is_array($field)) {
+            foreach ($field as $name => $conditionValue) {
+                $this->conditions[] = [
+                    'field'    => $name,
+                    'operator' => '=',
+                    'value'    => $conditionValue,
+                    'function' => $this->functions[$name] ?? null,
+                ];
+            }
 
-			return $this;
-		}
+            return $this;
+        }
 
-		$this->conditions[] = [
-			'field'    => $field,
-			'operator' => strtoupper($operator),
-			'value'    => $value,
-			'function' => $this->functions[$field] ?? null,
-		];
+        $this->conditions[] = [
+            'field'    => $field,
+            'operator' => strtoupper($operator),
+            'value'    => $value,
+            'function' => $this->functions[$field] ?? null,
+        ];
 
-		return $this;
-	}
+        return $this;
+    }
 
     public function whereIn(
         string $field,
@@ -109,12 +150,20 @@ abstract class QueryBuilder
 
     public function whereNull(string $field): static
     {
-        return $this->where($field, 'IS NULL', null);
+        return $this->where(
+            $field,
+            'IS NULL',
+            null
+        );
     }
 
     public function whereNotNull(string $field): static
     {
-        return $this->where($field, 'IS NOT NULL', null);
+        return $this->where(
+            $field,
+            'IS NOT NULL',
+            null
+        );
     }
 
     public function applyFunction(
@@ -159,7 +208,10 @@ abstract class QueryBuilder
         array|string $columns = '*',
         ?Database $db = null
     ): array {
-        $result = $this->select($columns, $db);
+        $result = $this->select(
+            $columns,
+            $db
+        );
 
         return $result->all() ?? [];
     }
@@ -170,31 +222,33 @@ abstract class QueryBuilder
     ): ?array {
         $this->limit(1);
 
-        return $this->select($columns, $db)->fetch();
+        return $this
+            ->select($columns, $db)
+            ->fetch();
     }
 
     public function select(
-		array|string $columns = '*',
-		?Database $db = null
-	): Result {
-		$db ??= Database::default();
+        array|string $columns = '*',
+        ?Database $db = null
+    ): Result {
+        $db ??= Database::default();
 
-		try {
-			$params = [];
+        try {
+            $params = [];
 
-			$sql = $this->buildSelect(
-				$columns,
-				$params
-			);
+            $sql = $this->buildSelect(
+                $columns,
+                $params
+            );
 
-			return new Result(
-				$db->run($sql, $params),
-				$sql
-			);
-		} finally {
-			$this->reset();
-		}
-	}
+            return new Result(
+                $db->run($sql, $params),
+                $sql
+            );
+        } finally {
+            $this->reset();
+        }
+    }
 
     protected function buildSelect(
         array|string $columns,
@@ -212,6 +266,10 @@ abstract class QueryBuilder
                 $columns,
                 $this->tableReference()
             );
+        }
+
+        foreach ($this->joins as $join) {
+            $sql .= ' ' . $join;
         }
 
         $where = $this->buildWhere($params);
@@ -248,7 +306,10 @@ abstract class QueryBuilder
         if ($this->limit !== null) {
             $sql .= ' LIMIT ' . $this->limit;
 
-            if ($this->offset !== null && $this->offset > 0) {
+            if (
+                $this->offset !== null
+                && $this->offset > 0
+            ) {
                 $sql .= ' OFFSET ' . $this->offset;
             }
         }
@@ -272,7 +333,11 @@ abstract class QueryBuilder
             $function = $condition['function'];
 
             if ($function !== null) {
-                $field = $function . '(' . $field . ')';
+                $field =
+                    $function
+                    . '('
+                    . $field
+                    . ')';
             }
 
             $operator = $condition['operator'];
@@ -282,7 +347,11 @@ abstract class QueryBuilder
                 $operator === 'IS NULL'
                 || $operator === 'IS NOT NULL'
             ) {
-                $groups[] = $field . ' ' . $operator;
+                $groups[] =
+                    $field
+                    . ' '
+                    . $operator;
+
                 continue;
             }
 
@@ -290,7 +359,9 @@ abstract class QueryBuilder
                 $placeholders = [];
 
                 foreach ($value as $item) {
-                    $placeholder = ':p' . count($params);
+                    $placeholder =
+                        ':p'
+                        . count($params);
 
                     $params[$placeholder] = $item;
                     $placeholders[] = $placeholder;
@@ -305,7 +376,9 @@ abstract class QueryBuilder
                 continue;
             }
 
-            $placeholder = ':p' . count($params);
+            $placeholder =
+                ':p'
+                . count($params);
 
             $params[$placeholder] = $value;
 
@@ -321,106 +394,120 @@ abstract class QueryBuilder
     }
 
     public function insert(
-		array $data,
-		?Database $db = null
-	): int|string {
-		$db ??= Database::default();
+        array $data,
+        ?Database $db = null
+    ): int|string {
+        $db ??= Database::default();
 
-		try {
-			if ($this->fieldList !== null) {
-				$data = $this->fieldList->castAll($data);
-			}
+        try {
+            if ($this->fieldList !== null) {
+                $data = $this->fieldList->castAll($data);
+            }
 
-			$columns = array_keys($data);
-			$placeholders = [];
-			$params = [];
+            $columns = array_keys($data);
+            $placeholders = [];
+            $params = [];
 
-			foreach ($data as $field => $value) {
-				$placeholder = ':' . $field;
+            foreach ($data as $field => $value) {
+                $placeholder = ':' . $field;
 
-				$placeholders[] = $placeholder;
-				$params[$placeholder] = $value;
-			}
+                $placeholders[] = $placeholder;
+                $params[$placeholder] = $value;
+            }
 
-			$sql = sprintf(
-				'INSERT INTO %s (%s) VALUES (%s)',
-				$this->table,
-				implode(',', $columns),
-				implode(',', $placeholders)
-			);
+            $sql = sprintf(
+                'INSERT INTO %s (%s) VALUES (%s)',
+                $this->table,
+                implode(',', $columns),
+                implode(',', $placeholders)
+            );
 
-			$db->run($sql, $params);
-			
-			return $db->lastInsertId();
-			
-		} finally {
-			$this->reset();
-		}
-	}
+            $db->run(
+                $sql,
+                $params
+            );
 
-	public function update(
-		array $data,
-		?Database $db = null
-	): bool {
-		$db ??= Database::default();
+            return $db->lastInsertId();
+        } finally {
+            $this->reset();
+        }
+    }
 
-		try {
-			if ($this->fieldList !== null) {
-				$data = $this->fieldList->castAll($data);
-			}
+    public function update(
+        array $data,
+        ?Database $db = null
+    ): bool {
+        $db ??= Database::default();
 
-			$sets = [];
-			$params = [];
+        try {
+            if ($this->fieldList !== null) {
+                $data = $this->fieldList->castAll($data);
+            }
 
-			foreach ($data as $field => $value) {
-				$placeholder = ':set_' . $field;
+            $sets = [];
+            $params = [];
 
-				$sets[] = $field . ' = ' . $placeholder;
-				$params[$placeholder] = $value;
-			}
+            foreach ($data as $field => $value) {
+                $placeholder =
+                    ':set_' . $field;
 
-			$where = $this->buildWhere($params);
+                $sets[] =
+                    $field
+                    . ' = '
+                    . $placeholder;
 
-			$sql = sprintf(
-				'UPDATE %s SET %s',
-				$this->tableReference(),
-				implode(',', $sets)
-			);
+                $params[$placeholder] = $value;
+            }
 
-			if ($where !== '') {
-				$sql .= ' WHERE ' . $where;
-			}
+            $where = $this->buildWhere($params);
 
-			return $db->run($sql, $params)->rowCount() > 0;
-		} finally {
-			$this->reset();
-		}
-	}
+            $sql = sprintf(
+                'UPDATE %s SET %s',
+                $this->tableReference(),
+                implode(',', $sets)
+            );
 
-	public function delete(
-		?Database $db = null
-	): bool {
-		$db ??= Database::default();
+            if ($where !== '') {
+                $sql .= ' WHERE ' . $where;
+            }
 
-		try {
-			$params = [];
+            return $db
+                ->run($sql, $params)
+                ->rowCount() > 0;
+        } finally {
+            $this->reset();
+        }
+    }
 
-			$sql = 'DELETE FROM ' . $this->tableReference();
+    public function delete(
+        ?Database $db = null
+    ): bool {
+        $db ??= Database::default();
 
-			$where = $this->buildWhere($params);
+        try {
+            $params = [];
 
-			if ($where !== '') {
-				$sql .= ' WHERE ' . $where;
-			}
+            $sql =
+                'DELETE FROM '
+                . $this->tableReference();
 
-			return $db->run($sql, $params)->rowCount() > 0;
-		} finally {
-			$this->reset();
-		}
-	}
+            $where = $this->buildWhere($params);
+
+            if ($where !== '') {
+                $sql .= ' WHERE ' . $where;
+            }
+
+            return $db
+                ->run($sql, $params)
+                ->rowCount() > 0;
+        } finally {
+            $this->reset();
+        }
+    }
 
     public function reset(): static
     {
+        $this->joins = [];
         $this->conditions = [];
         $this->orderBy = [];
         $this->limit = null;

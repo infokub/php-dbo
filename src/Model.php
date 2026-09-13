@@ -49,6 +49,46 @@ abstract class Model extends QueryBuilder
     {
         return static::$tableAlias ?? static::$tableName;
     }
+	
+	public function joinTo(
+		string $fieldSource,
+		string $modelDest,
+		string $fieldDest
+	): static {
+		if (!is_a($modelDest, self::class, true)) {
+			throw new \InvalidArgumentException(
+				"Invalid destination model: {$modelDest}"
+			);
+		}
+
+		if (!static::fields()->has($fieldSource)) {
+			throw new \InvalidArgumentException(
+				'Unknown source field: ' . static::class . '::' . $fieldSource
+			);
+		}
+
+		if (!$modelDest::fields()->has($fieldDest)) {
+			throw new \InvalidArgumentException(
+				'Unknown destination field: ' . $modelDest . '::' . $fieldDest
+			);
+		}
+
+		$sourceAlias = static::tableAlias();
+		$destAlias = $modelDest::tableAlias();
+
+		$destTable = $modelDest::tableName();
+
+		if ($destAlias !== $destTable) {
+			$destTable .= ' ' . $destAlias;
+		}
+
+		return $this->innerJoin(
+			$destTable,
+			$sourceAlias . '.' . $fieldSource
+				. ' = '
+				. $destAlias . '.' . $fieldDest
+		);
+	}
 
     public function find(array $conditions): ?array
     {
