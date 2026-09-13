@@ -349,7 +349,10 @@ abstract class QueryBuilder
 				implode(',', $placeholders)
 			);
 
-			return $db->run($sql, $params)->lastInsertId();
+			$db->run($sql, $params);
+			
+			return $db->lastInsertId();
+			
 		} finally {
 			$this->reset();
 		}
