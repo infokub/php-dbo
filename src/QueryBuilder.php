@@ -174,23 +174,27 @@ abstract class QueryBuilder
     }
 
     public function select(
-        array|string $columns = '*',
-        ?Database $db = null
-    ): Result {
-        $db ??= Database::default();
+		array|string $columns = '*',
+		?Database $db = null
+	): Result {
+		$db ??= Database::default();
 
-        $params = [];
+		try {
+			$params = [];
 
-        $sql = $this->buildSelect(
-            $columns,
-            $params
-        );
+			$sql = $this->buildSelect(
+				$columns,
+				$params
+			);
 
-        return new Result(
-            $db->run($sql, $params),
-            $sql
-        );
-    }
+			return new Result(
+				$db->run($sql, $params),
+				$sql
+			);
+		} finally {
+			$this->reset();
+		}
+	}
 
     protected function buildSelect(
         array|string $columns,
@@ -317,72 +321,77 @@ abstract class QueryBuilder
     }
 
     public function insert(
-        array $data,
-        ?Database $db = null
-    ): int|string {
-        $db ??= Database::default();
+		array $data,
+		?Database $db = null
+	): int|string {
+		$db ??= Database::default();
 
-        if ($this->fieldList !== null) {
-            $data = $this->fieldList->castAll($data);
-        }
+		try {
+			if ($this->fieldList !== null) {
+				$data = $this->fieldList->castAll($data);
+			}
 
-        $columns = array_keys($data);
-        $placeholders = [];
+			$columns = array_keys($data);
+			$placeholders = [];
+			$params = [];
 
-        $params = [];
+			foreach ($data as $field => $value) {
+				$placeholder = ':' . $field;
 
-        foreach ($data as $field => $value) {
-            $placeholder = ':' . $field;
+				$placeholders[] = $placeholder;
+				$params[$placeholder] = $value;
+			}
 
-            $placeholders[] = $placeholder;
-            $params[$placeholder] = $value;
-        }
+			$sql = sprintf(
+				'INSERT INTO %s (%s) VALUES (%s)',
+				$this->table,
+				implode(',', $columns),
+				implode(',', $placeholders)
+			);
 
-        $sql = sprintf(
-            'INSERT INTO %s (%s) VALUES (%s)',
-            $this->table,
-            implode(',', $columns),
-            implode(',', $placeholders)
-        );
+			return $db->run($sql, $params)->lastInsertId();
+		} finally {
+			$this->reset();
+		}
+	}
 
-        $db->run($sql, $params);
-
-        return $db->lastInsertId();
-    }
-
-    public function update(
+	public function update(
 		array $data,
 		?Database $db = null
 	): bool {
 		$db ??= Database::default();
 
-		if ($this->fieldList !== null) {
-			$data = $this->fieldList->castAll($data);
+		try {
+			if ($this->fieldList !== null) {
+				$data = $this->fieldList->castAll($data);
+			}
+
+			$sets = [];
+			$params = [];
+
+			foreach ($data as $field => $value) {
+				$placeholder = ':set_' . $field;
+
+				$sets[] = $field . ' = ' . $placeholder;
+				$params[$placeholder] = $value;
+			}
+
+			$where = $this->buildWhere($params);
+
+			$sql = sprintf(
+				'UPDATE %s SET %s',
+				$this->tableReference(),
+				implode(',', $sets)
+			);
+
+			if ($where !== '') {
+				$sql .= ' WHERE ' . $where;
+			}
+
+			return $db->run($sql, $params)->rowCount() > 0;
+		} finally {
+			$this->reset();
 		}
-
-		$sets = [];
-		$params = [];
-
-		foreach ($data as $field => $value) {
-			$placeholder = ':set_' . $field;
-
-			$sets[] = $field . ' = ' . $placeholder;
-			$params[$placeholder] = $value;
-		}
-
-		$where = $this->buildWhere($params);
-
-		$sql = sprintf(
-			'UPDATE %s SET %s',
-			$this->tableReference(),
-			implode(',', $sets)
-		);
-
-		if ($where !== '') {
-			$sql .= ' WHERE ' . $where;
-		}
-
-		return $db->run($sql, $params)->rowCount() > 0;
 	}
 
 	public function delete(
@@ -390,17 +399,21 @@ abstract class QueryBuilder
 	): bool {
 		$db ??= Database::default();
 
-		$params = [];
+		try {
+			$params = [];
 
-		$sql = 'DELETE FROM ' . $this->tableReference();
+			$sql = 'DELETE FROM ' . $this->tableReference();
 
-		$where = $this->buildWhere($params);
+			$where = $this->buildWhere($params);
 
-		if ($where !== '') {
-			$sql .= ' WHERE ' . $where;
+			if ($where !== '') {
+				$sql .= ' WHERE ' . $where;
+			}
+
+			return $db->run($sql, $params)->rowCount() > 0;
+		} finally {
+			$this->reset();
 		}
-
-		return $db->run($sql, $params)->rowCount() > 0;
 	}
 
     public function reset(): static
