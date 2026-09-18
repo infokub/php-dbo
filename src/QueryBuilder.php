@@ -12,6 +12,7 @@ abstract class QueryBuilder
 
     protected array $joins = [];
     protected array $conditions = [];
+    protected array $groupBy = [];
     protected array $orderBy = [];
 
     protected ?int $limit = null;
@@ -175,6 +176,22 @@ abstract class QueryBuilder
         return $this;
     }
 
+    public function groupBy(
+        string|array $fields
+    ): static {
+        if (is_array($fields)) {
+            foreach ($fields as $field) {
+                $this->groupBy[] = $field;
+            }
+
+            return $this;
+        }
+
+        $this->groupBy[] = $fields;
+
+        return $this;
+    }
+
     public function orderBy(
         string $field,
         string $direction = 'ASC'
@@ -276,6 +293,16 @@ abstract class QueryBuilder
 
         if ($where !== '') {
             $sql .= ' WHERE ' . $where;
+        }
+
+        if ($this->groupBy !== []) {
+            $groups = [];
+
+            foreach ($this->groupBy as $field) {
+                $groups[] = $this->fieldReference($field);
+            }
+
+            $sql .= ' GROUP BY ' . implode(',', $groups);
         }
 
         if ($this->orderBy !== []) {
@@ -509,6 +536,7 @@ abstract class QueryBuilder
     {
         $this->joins = [];
         $this->conditions = [];
+        $this->groupBy = [];
         $this->orderBy = [];
         $this->limit = null;
         $this->offset = null;
