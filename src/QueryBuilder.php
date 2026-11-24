@@ -321,10 +321,7 @@ abstract class QueryBuilder
                     );
                 }
 
-                $order[] =
-                    $this->fieldReference($item['field'])
-                    . ' '
-                    . $direction;
+                $order[] = $item['field'] . ' ' . $direction;
             }
 
             $sql .= ' ORDER BY ' . implode(',', $order);
