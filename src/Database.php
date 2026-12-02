@@ -14,17 +14,17 @@ final class Database
     private PDO $pdo;
     private int $transactionLevel = 0;
 
-    public function __construct(
+	public function __construct(
 		string $host,
 		string $database,
 		string $user,
 		string $password,
-		string $provider = 'mysql'
-	) 
-	{
+		string $provider = 'mysql',
+		string $extra = ''
+	) {
 		$dsn = match ($provider) {
-			'mysql' => "mysql:host={$host};dbname={$database};charset=utf8mb4",
-			'pgsql' => "pgsql:host={$host};dbname={$database}",
+			'mysql' => "mysql:host={$host};dbname={$database};charset=utf8mb4{$extra}",
+			'pgsql' => "pgsql:host={$host};dbname={$database}{$extra}",
 		};
 
 		$this->pdo = new PDO(
