@@ -18,10 +18,17 @@ final class Database
 		string $host,
 		string $database,
 		string $user,
-		string $password
-	) {
+		string $password,
+		string $provider = 'mysql'
+	) 
+	{
+		$dsn = match ($provider) {
+			'mysql' => "mysql:host={$host};dbname={$database};charset=utf8mb4",
+			'pgsql' => "pgsql:host={$host};dbname={$database}",
+		};
+
 		$this->pdo = new PDO(
-			"mysql:host={$host};dbname={$database};charset=utf8mb4",
+			$dsn,
 			$user,
 			$password,
 			[
