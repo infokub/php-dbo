@@ -8,6 +8,7 @@ final class FieldList
     public const T_TEXT = 'text';
     public const T_NUM  = 'num';
     public const T_DATE = 'date';
+    public const T_BOOL = 'bool';
     public const T_SQL  = 'sql';
 
     private array $fields = [];
@@ -18,17 +19,12 @@ final class FieldList
         string $type
     ): static {
         $this->fields[$name] = $type;
-
         return $this;
     }
 
     public function import(FieldList $fields): static
     {
-        $this->fields = array_merge(
-            $this->fields,
-            $fields->fields
-        );
-
+        $this->fields = array_merge($this->fields, $fields->fields);
         return $this;
     }
 
@@ -57,10 +53,8 @@ final class FieldList
         return array_key_exists($field, $this->values);
     }
 
-    public function value(
-        string $field,
-        mixed $value = null
-    ): static {
+    public function value(string $field, mixed $value = null): static
+    {
         if ($this->has($field)) {
             $this->values[$field] = $value;
         }
@@ -85,18 +79,13 @@ final class FieldList
     public function clear(): static
     {
         $this->values = [];
-
         return $this;
     }
 
-    public function cast(
-        string $field,
-        mixed $value
-    ): mixed {
+    public function cast(string $field, mixed $value): mixed
+    {
         if (!$this->has($field)) {
-            throw new \InvalidArgumentException(
-                "Unknown field: {$field}"
-            );
+            throw new \InvalidArgumentException("Unknown field: {$field}");
         }
 
         if ($value === null) {
@@ -106,6 +95,7 @@ final class FieldList
         return match ($this->fields[$field]) {
             self::T_NUM  => is_numeric($value) ? $value + 0 : 0,
             self::T_DATE => $this->castDate($value),
+            self::T_BOOL => filter_var($value, FILTER_VALIDATE_BOOLEAN),
             self::T_SQL  => $value,
             default      => (string) $value,
         };

@@ -13,6 +13,7 @@ final class Database
 
     private PDO $pdo;
     private int $transactionLevel = 0;
+	private string $provider;
 
 	public function __construct(
 		string $host,
@@ -22,6 +23,7 @@ final class Database
 		string $provider = 'mysql',
 		string $extra = ''
 	) {
+		$this->provider = $provider;
 		$dsn = match ($provider) {
 			'mysql' => "mysql:host={$host};dbname={$database};charset=utf8mb4{$extra}",
 			'pgsql' => "pgsql:host={$host};dbname={$database}{$extra}",
@@ -61,16 +63,21 @@ final class Database
         return $this->pdo;
     }
 
-    public function run(
-        string $sql,
-        array $params = []
-    ): PDOStatement {
+    public function run(string $sql, array $params = []): PDOStatement
+	{
+		if ($this->provider === 'mysql') {
+			foreach ($params as $key => $value) {
+				if (is_bool($value)) {
+					$params[$key] = (int) $value;
+				}
+			}
+		}
 
-        $statement = $this->pdo->prepare($sql);
-        $statement->execute($params);
+		$statement = $this->pdo->prepare($sql);
+		$statement->execute($params);
 
-        return $statement;
-    }
+		return $statement;
+	}
 
     public function lastInsertId(): string
     {
