@@ -63,6 +63,36 @@ final class Database
         return $this->pdo;
     }
 
+	public function getTable(string $table): string
+	{
+		return $this->quoteIdentifier($table);
+	}
+
+	public function getColumn(string $column): string
+	{
+		if ($column === '*') {
+			return '*';
+		}
+
+		return implode(
+			'.',
+			array_map(
+				fn(string $part): string => $part === '*'
+					? '*'
+					: $this->quoteIdentifier($part),
+				explode('.', $column)
+			)
+		);
+	}
+
+	private function quoteIdentifier(string $identifier): string
+	{
+		return match ($this->provider) {
+			'mysql' => '`' . str_replace('`', '``', $identifier) . '`',
+			'pgsql' => '"' . str_replace('"', '""', $identifier) . '"',
+		};
+	}
+
     public function run(string $sql, array $params = []): PDOStatement
 	{
 		if ($this->provider === 'mysql') {

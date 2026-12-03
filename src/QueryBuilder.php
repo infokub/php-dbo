@@ -49,25 +49,46 @@ abstract class QueryBuilder
         return $this;
     }
 
-    protected function tableReference(): string
+    protected function tableReference(Database $db): string
     {
+        $table = $db->getTable($this->table);
+
         if ($this->alias === null) {
-            return $this->table;
+            return $table;
         }
 
-        return $this->table . ' ' . $this->alias;
+        return $table . ' AS ' . $db->getColumn($this->alias);
     }
 
-    protected function fieldReference(string $field): string
-    {
+    protected function fieldReference(
+        string $field,
+        Database $db
+    ): string {
         if (
-            $this->alias === null
-            || str_contains($field, '.')
+            $this->alias !== null
+            && !str_contains($field, '.')
         ) {
-            return $field;
+            $field = $this->alias . '.' . $field;
         }
 
-        return $this->alias . '.' . $field;
+        return $db->getColumn($field);
+    }
+
+    private function columnExpression(
+        string $column,
+        Database $db
+    ): string {
+        if (
+            $column === '*'
+            || preg_match(
+                '/^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_*][A-Za-z0-9_$]*)*$/',
+                $column
+            )
+        ) {
+            return $db->getColumn($column);
+        }
+
+        return $column;
     }
 
     public function join(
@@ -255,7 +276,8 @@ abstract class QueryBuilder
 
             $sql = $this->buildSelect(
                 $columns,
-                $params
+                $params,
+                $db
             );
 
             return new Result(
@@ -269,10 +291,20 @@ abstract class QueryBuilder
 
     protected function buildSelect(
         array|string $columns,
-        array &$params
+        array &$params,
+        Database $db
     ): string {
         if (is_array($columns)) {
-            $columns = implode(',', $columns);
+            $columns = implode(
+                ',',
+                array_map(
+                    fn(string $column): string =>
+                        $this->columnExpression($column, $db),
+                    $columns
+                )
+            );
+        } else {
+            $columns = $this->columnExpression($columns, $db);
         }
 
         if ($this->customQuery !== null) {
@@ -281,7 +313,7 @@ abstract class QueryBuilder
             $sql = sprintf(
                 'SELECT %s FROM %s',
                 $columns,
-                $this->tableReference()
+                $this->tableReference($db)
             );
         }
 
@@ -289,7 +321,7 @@ abstract class QueryBuilder
             $sql .= ' ' . $join;
         }
 
-        $where = $this->buildWhere($params);
+        $where = $this->buildWhere($params, $db);
 
         if ($where !== '') {
             $sql .= ' WHERE ' . $where;
@@ -299,7 +331,7 @@ abstract class QueryBuilder
             $groups = [];
 
             foreach ($this->groupBy as $field) {
-                $groups[] = $this->fieldReference($field);
+                $groups[] = $this->fieldReference($field, $db);
             }
 
             $sql .= ' GROUP BY ' . implode(',', $groups);
@@ -321,7 +353,10 @@ abstract class QueryBuilder
                     );
                 }
 
-                $order[] = $item['field'] . ' ' . $direction;
+                $order[] =
+                    $this->fieldReference($item['field'], $db)
+                    . ' '
+                    . $direction;
             }
 
             $sql .= ' ORDER BY ' . implode(',', $order);
@@ -341,8 +376,10 @@ abstract class QueryBuilder
         return $sql;
     }
 
-    protected function buildWhere(array &$params): string
-    {
+    protected function buildWhere(
+        array &$params,
+        Database $db
+    ): string {
         if ($this->conditions === []) {
             return '';
         }
@@ -351,7 +388,8 @@ abstract class QueryBuilder
 
         foreach ($this->conditions as $condition) {
             $field = $this->fieldReference(
-                $condition['field']
+                $condition['field'],
+                $db
             );
 
             $function = $condition['function'];
@@ -428,11 +466,13 @@ abstract class QueryBuilder
                 $data = $this->fieldList->castAll($data);
             }
 
-            $columns = array_keys($data);
+            $columns = [];
             $placeholders = [];
             $params = [];
 
             foreach ($data as $field => $value) {
+                $columns[] = $db->getColumn($field);
+
                 $placeholder = ':' . $field;
 
                 $placeholders[] = $placeholder;
@@ -441,7 +481,7 @@ abstract class QueryBuilder
 
             $sql = sprintf(
                 'INSERT INTO %s (%s) VALUES (%s)',
-                $this->table,
+                $db->getTable($this->table),
                 implode(',', $columns),
                 implode(',', $placeholders)
             );
@@ -476,18 +516,18 @@ abstract class QueryBuilder
                     ':set_' . $field;
 
                 $sets[] =
-                    $field
+                    $db->getColumn($field)
                     . ' = '
                     . $placeholder;
 
                 $params[$placeholder] = $value;
             }
 
-            $where = $this->buildWhere($params);
+            $where = $this->buildWhere($params, $db);
 
             $sql = sprintf(
                 'UPDATE %s SET %s',
-                $this->tableReference(),
+                $this->tableReference($db),
                 implode(',', $sets)
             );
 
@@ -513,9 +553,9 @@ abstract class QueryBuilder
 
             $sql =
                 'DELETE FROM '
-                . $this->tableReference();
+                . $this->tableReference($db);
 
-            $where = $this->buildWhere($params);
+            $where = $this->buildWhere($params, $db);
 
             if ($where !== '') {
                 $sql .= ' WHERE ' . $where;
