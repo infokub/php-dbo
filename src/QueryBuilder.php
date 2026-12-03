@@ -7,6 +7,7 @@ abstract class QueryBuilder
 {
     protected string $table;
     protected ?string $alias;
+	protected bool $distinct = false;
 
     protected ?FieldList $fieldList = null;
 
@@ -48,6 +49,13 @@ abstract class QueryBuilder
 
         return $this;
     }
+	
+	public function distinct(): static
+	{
+		$this->distinct = true;
+
+		return $this;
+	}
 
     protected function tableReference(Database $db): string
     {
@@ -311,10 +319,11 @@ abstract class QueryBuilder
             $sql = $this->customQuery;
         } else {
             $sql = sprintf(
-                'SELECT %s FROM %s',
-                $columns,
-                $this->tableReference($db)
-            );
+				'SELECT %s%s FROM %s',
+				$this->distinct ? 'DISTINCT ' : '',
+				$columns,
+				$this->tableReference($db)
+			);
         }
 
         foreach ($this->joins as $join) {
@@ -579,6 +588,7 @@ abstract class QueryBuilder
         $this->offset = null;
         $this->customQuery = null;
         $this->functions = [];
+		$this->distinct = false;
 
         return $this;
     }
