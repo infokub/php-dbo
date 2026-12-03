@@ -92,6 +92,16 @@ final class Database
 			'pgsql' => '"' . str_replace('"', '""', $identifier) . '"',
 		};
 	}
+	
+	public function onClause(
+		string $fieldLeft,
+		string $operator,
+		string $fieldRight
+	): string {
+		return $this->getColumn($fieldLeft)
+			. ' ' . $operator . ' '
+			. $this->getColumn($fieldRight);
+	}
 
     public function run(string $sql, array $params = []): PDOStatement
 	{
