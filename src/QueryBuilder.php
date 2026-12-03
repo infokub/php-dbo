@@ -83,21 +83,29 @@ abstract class QueryBuilder
     }
 
     private function columnExpression(
-        string $column,
-        Database $db
-    ): string {
-        if (
-            $column === '*'
-            || preg_match(
-                '/^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_*][A-Za-z0-9_$]*)*$/',
-                $column
-            )
-        ) {
-            return $db->getColumn($column);
-        }
+		string $column,
+		Database $db
+	): string {
+		if (preg_match(
+			'/^([A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_*][A-Za-z0-9_$]*)*)\s+AS\s+([A-Za-z_][A-Za-z0-9_$]*)$/i',
+			$column,
+			$matches
+		)) {
+			return $db->getColumn($matches[1]) . ' AS ' . $db->getColumn($matches[2]);
+		}
 
-        return $column;
-    }
+		if (
+			$column === '*'
+			|| preg_match(
+				'/^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_*][A-Za-z0-9_$]*)*$/',
+				$column
+			)
+		) {
+			return $db->getColumn($column);
+		}
+
+		return $column;
+	}
 
     public function join(
         string $type,

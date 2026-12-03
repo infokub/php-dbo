@@ -49,21 +49,32 @@ abstract class Model extends QueryBuilder
     {
         return static::$tableAlias ?? static::$tableName;
     }
-	
+
 	public function joinTo(
 		string $fieldSource,
 		string $modelDest,
-		string $fieldDest
+		string $fieldDest,
+		?string $modelSource = null,
+		string $joinType = 'INNER',
+		string $operator = '='
 	): static {
+		$modelSource ??= static::class;
+
+		if (!is_a($modelSource, self::class, true)) {
+			throw new \InvalidArgumentException(
+				"Invalid source model: {$modelSource}"
+			);
+		}
+
 		if (!is_a($modelDest, self::class, true)) {
 			throw new \InvalidArgumentException(
 				"Invalid destination model: {$modelDest}"
 			);
 		}
 
-		if (!static::fields()->has($fieldSource)) {
+		if (!$modelSource::fields()->has($fieldSource)) {
 			throw new \InvalidArgumentException(
-				'Unknown source field: ' . static::class . '::' . $fieldSource
+				'Unknown source field: ' . $modelSource . '::' . $fieldSource
 			);
 		}
 
@@ -73,20 +84,20 @@ abstract class Model extends QueryBuilder
 			);
 		}
 
-		$sourceAlias = static::tableAlias();
-		$destAlias = $modelDest::tableAlias();
+		$db = $this->database ?? Database::default();
 
+		$sourceAlias = $modelSource::tableAlias();
+		$destAlias = $modelDest::tableAlias();
 		$destTable = $modelDest::tableName();
 
-		if ($destAlias !== $destTable) {
-			$destTable .= ' ' . $destAlias;
-		}
-
-		return $this->innerJoin(
-			$destTable,
-			$sourceAlias . '.' . $fieldSource
-				. ' = '
-				. $destAlias . '.' . $fieldDest
+		return $this->join(
+			$joinType,
+			$db->tableReferenceFor($destTable, $destAlias),
+			$db->onClause(
+				$sourceAlias . '.' . $fieldSource,
+				$operator,
+				$destAlias . '.' . $fieldDest
+			)
 		);
 	}
 

@@ -67,6 +67,17 @@ final class Database
 	{
 		return $this->quoteIdentifier($table);
 	}
+	
+	public function tableReferenceFor(string $table, ?string $alias = null): string
+	{
+		$sql = $this->getTable($table);
+
+		if ($alias !== null && $alias !== $table) {
+			$sql .= ' AS ' . $this->getColumn($alias);
+		}
+
+		return $sql;
+	}
 
 	public function getColumn(string $column): string
 	{
